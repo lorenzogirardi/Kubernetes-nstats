@@ -149,11 +149,10 @@ To write to VictoriaMetrics instead, use `INFLUX=vmsingle-vm-victoria-metrics-k8
 
 ### Dashboard
 
-[`dashboards/izanagi-nstats.json`](dashboards/izanagi-nstats.json): Grafana dashboard (uid `izanagi-nstats`) on InfluxDB/InfluxQL, measurement `nstat`.
+Grafana dashboard (uid `izanagi-nstats`) on InfluxDB/InfluxQL, measurement `nstat`.
 Datasource chosen with the `DS` variable (InfluxDB, default uid `Pta2iiyMz`). Variables: pod (`hosts`) and peer (`receiver`);
 panels: average tx/rx, last sample (freshness), tx and rx per peer (stacked, sum over the selected pods), volume per peer
-(estimate: rate x 60 s / 8, assumes the default `INTERVAL=60s`). Import it from Grafana, Dashboards > New > Import.
-The reference copy lives in `infrastructure-settings/monitoring/dashboards/`.
+(estimate: rate x 60 s / 8, assumes the default `INTERVAL=60s`).
 
 Example InfluxQL:
 
