@@ -1,31 +1,49 @@
 {
-  "uid": "nstats",
-  "title": "nstats - pod network peers",
+  "uid": "izanagi-nstats",
+  "title": "Izanagi - nstats (pod network peers)",
   "tags": [
+    "scope:app",
+    "site:casa",
+    "owner:sre",
+    "tier:3",
+    "izanagi",
     "nstats",
-    "network",
-    "k8s"
+    "network"
   ],
-  "description": "Per-peer network rate of a pod, collected by the nstats sidecar (measurement nstat). Peer names: DNS answers seen on the wire, Kubernetes names, TLS SNI, reverse DNS.",
+  "description": "PURPOSE: which peers (FQDN when it can be found) a pod talks to and how much, from the nstats sidecar (measurement nstat, InfluxDB db test on deva) | OWNER: sre | RUNBOOK: sites/casa/kubernetes/izanagi/monitoring.md (nstats sidecar 1.0) | STANDARD: monitoring/_templates/dashboard-standard.md",
   "schemaVersion": 39,
   "version": 1,
   "editable": true,
   "graphTooltip": 1,
   "refresh": "1m",
   "time": {
-    "from": "now-6h",
+    "from": "now-24h",
     "to": "now"
   },
   "timezone": "browser",
   "templating": {
     "list": [
       {
+        "name": "DS",
+        "label": "Datasource",
+        "type": "datasource",
+        "query": "influxdb",
+        "refresh": 1,
+        "hide": 0,
+        "current": {
+          "selected": true,
+          "text": "Pta2iiyMz",
+          "value": "Pta2iiyMz"
+        },
+        "regex": ""
+      },
+      {
         "name": "host",
         "label": "Pod",
         "type": "query",
         "datasource": {
           "type": "influxdb",
-          "uid": "Pta2iiyMz"
+          "uid": "${DS}"
         },
         "refresh": 2,
         "multi": true,
@@ -50,7 +68,7 @@
         "type": "query",
         "datasource": {
           "type": "influxdb",
-          "uid": "Pta2iiyMz"
+          "uid": "${DS}"
         },
         "refresh": 2,
         "multi": true,
@@ -82,12 +100,12 @@
       "title": "Avg outgoing (tx)",
       "datasource": {
         "type": "influxdb",
-        "uid": "Pta2iiyMz"
+        "uid": "${DS}"
       },
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
+        "w": 8,
         "h": 4
       },
       "targets": [
@@ -95,7 +113,7 @@
           "refId": "A",
           "datasource": {
             "type": "influxdb",
-            "uid": "Pta2iiyMz"
+            "uid": "${DS}"
           },
           "rawQuery": true,
           "resultFormat": "time_series",
@@ -125,7 +143,8 @@
         },
         "colorMode": "value",
         "graphMode": "none"
-      }
+      },
+      "description": "PURPOSE: total outgoing rate of the selected pods, averaged over the range | ALERT: none yet | RUNBOOK: sites/casa/kubernetes/izanagi/monitoring.md"
     },
     {
       "id": 2,
@@ -133,12 +152,12 @@
       "title": "Avg incoming (rx)",
       "datasource": {
         "type": "influxdb",
-        "uid": "Pta2iiyMz"
+        "uid": "${DS}"
       },
       "gridPos": {
-        "x": 6,
+        "x": 8,
         "y": 0,
-        "w": 6,
+        "w": 8,
         "h": 4
       },
       "targets": [
@@ -146,7 +165,7 @@
           "refId": "A",
           "datasource": {
             "type": "influxdb",
-            "uid": "Pta2iiyMz"
+            "uid": "${DS}"
           },
           "rawQuery": true,
           "resultFormat": "time_series",
@@ -176,16 +195,68 @@
         },
         "colorMode": "value",
         "graphMode": "none"
+      },
+      "description": "PURPOSE: total incoming rate of the selected pods, averaged over the range | ALERT: none yet | RUNBOOK: sites/casa/kubernetes/izanagi/monitoring.md"
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Last sample",
+      "description": "PURPOSE: data freshness, time of the newest nstat point in the range; older than a few minutes means the sidecar stopped or cannot reach InfluxDB | ALERT: none yet | RUNBOOK: sites/casa/kubernetes/izanagi/monitoring.md",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${DS}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${DS}"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "policy": "default",
+          "alias": "",
+          "query": "SELECT last(\"sendRate\") FROM \"nstat\" WHERE $timeFilter AND \"hosts\" =~ /^$host$/ AND \"receiver\" =~ /^$receiver$/"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeFromNow",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Time$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
       }
     },
     {
       "id": 3,
       "type": "timeseries",
       "title": "Outgoing (tx) per peer",
-      "description": "Pod to peer, bits/s, stacked. Sum over the selected pods.",
+      "description": "PURPOSE: who receives the pod traffic and how much (bits/s, stacked, sum over the selected pods); peers with the same name are merged, the tail is `other` | ALERT: none yet | RUNBOOK: sites/casa/kubernetes/izanagi/monitoring.md",
       "datasource": {
         "type": "influxdb",
-        "uid": "Pta2iiyMz"
+        "uid": "${DS}"
       },
       "gridPos": {
         "x": 0,
@@ -198,7 +269,7 @@
           "refId": "A",
           "datasource": {
             "type": "influxdb",
-            "uid": "Pta2iiyMz"
+            "uid": "${DS}"
           },
           "rawQuery": true,
           "resultFormat": "time_series",
@@ -249,10 +320,10 @@
       "id": 4,
       "type": "timeseries",
       "title": "Incoming (rx) per peer",
-      "description": "Peer to pod, bits/s, stacked. Sum over the selected pods.",
+      "description": "PURPOSE: who sends traffic to the pod and how much (bits/s, stacked, sum over the selected pods) | ALERT: none yet | RUNBOOK: sites/casa/kubernetes/izanagi/monitoring.md",
       "datasource": {
         "type": "influxdb",
-        "uid": "Pta2iiyMz"
+        "uid": "${DS}"
       },
       "gridPos": {
         "x": 0,
@@ -265,7 +336,7 @@
           "refId": "A",
           "datasource": {
             "type": "influxdb",
-            "uid": "Pta2iiyMz"
+            "uid": "${DS}"
           },
           "rawQuery": true,
           "resultFormat": "time_series",
@@ -316,10 +387,10 @@
       "id": 5,
       "type": "table",
       "title": "Volume per peer (selected range)",
-      "description": "Estimated bytes = sum of rates x 60 s / 8 (one sample per minute, the default INTERVAL of nstats).",
+      "description": "PURPOSE: bytes per peer over the selected range (estimate: sum of rates x 60 s / 8, assumes nstats INTERVAL=60s), for capacity and 'where does the bandwidth go' | ALERT: none yet | RUNBOOK: sites/casa/kubernetes/izanagi/monitoring.md",
       "datasource": {
         "type": "influxdb",
-        "uid": "Pta2iiyMz"
+        "uid": "${DS}"
       },
       "gridPos": {
         "x": 0,
@@ -332,7 +403,7 @@
           "refId": "A",
           "datasource": {
             "type": "influxdb",
-            "uid": "Pta2iiyMz"
+            "uid": "${DS}"
           },
           "rawQuery": true,
           "resultFormat": "table",
@@ -344,7 +415,7 @@
           "refId": "B",
           "datasource": {
             "type": "influxdb",
-            "uid": "Pta2iiyMz"
+            "uid": "${DS}"
           },
           "rawQuery": true,
           "resultFormat": "table",

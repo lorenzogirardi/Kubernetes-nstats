@@ -129,8 +129,8 @@ With `K8S_RESOLVE=true` the pod ServiceAccount needs list on pods, services and 
 
 ### Dashboard
 
-[`dashboards/nstats.json`](dashboards/nstats.json): Grafana dashboard (uid `nstats`) on InfluxDB/InfluxQL, measurement `nstat`.
-Datasource uid `Pta2iiyMz` (change it in the JSON if yours differs). Variables: pod (`hosts`) and peer (`receiver`);
+[`dashboards/izanagi-nstats.json`](dashboards/izanagi-nstats.json): Grafana dashboard (uid `izanagi-nstats`) on InfluxDB/InfluxQL, measurement `nstat`.
+Datasource chosen with the `DS` variable (InfluxDB, default uid `Pta2iiyMz`). Variables: pod (`hosts`) and peer (`receiver`);
 panels: average tx/rx, tx and rx per peer (stacked, sum over the selected pods), volume per peer
 (estimate: rate x 60 s / 8, assumes the default `INTERVAL=60s`). Import it from Grafana, Dashboards > New > Import.
 
