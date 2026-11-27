@@ -75,13 +75,13 @@ every INTERVAL: resolve names -> merge by name -> top N (+ "other") -> POST line
 
 ### Output
 
-InfluxDB line protocol on `POST /write?db=$IDB`, accepted by InfluxDB and by VictoriaMetrics (`vmsingle`):
+InfluxDB line protocol on `POST /write?db=$IDB`. On izanagi it goes to **InfluxDB** (`192.168.1.28:8086`, db `test`); VictoriaMetrics (`vmsingle`) accepts the same endpoint but nothing is sent there:
 
 ```
 nstat,hosts=<pod>,sender=<pod>,receiver=<fqdn> sendRate=<bps>,receiveRate=<bps> <ns>
 ```
 
-On VictoriaMetrics this becomes `nstat_sendRate` and `nstat_receiveRate` with labels `hosts`, `sender`, `receiver`, `db`.
+Rates are bits/s over the flush interval. If sent to VictoriaMetrics instead, the points become `nstat_sendRate` and `nstat_receiveRate` with labels `hosts`, `sender`, `receiver`, `db`.
 Tag values are escaped. Peers with the same name are merged; only the top `TOP` are kept, the rest goes to `receiver="other"`.
 If `INFLUX` is empty the points are printed on stdout (dry run).
 
@@ -97,44 +97,71 @@ If `INFLUX` is empty the points are printed on stdout (dry run).
 | `K8S_RESOLVE` | `false` | needs RBAC `get/list` on pods, services, nodes |
 | `RDNS` | `true` | PTR fallback |
 
+### Repository layout
+
+```
+main.go           config, aggregation by remote IP, flush (resolve, merge, top N, POST)
+capture_linux.go  AF_PACKET raw socket (capture_other.go: stub so it builds on macOS)
+decode.go         Ethernet/IPv4/IPv6/TCP/UDP, DNS response and TLS SNI parsers
+names.go          IP -> name cache learned from traffic (DNS TTL floor 5 min, SNI 30 min)
+resolver.go       name order above, cached reverse DNS
+k8s.go            pod/service/node names from the in-cluster API (K8S_RESOLVE)
+influx.go         line protocol, tag escaping, POST
+nstats_test.go    decode, DNS/SNI sniffing, direction, line protocol
+dashboards/       Grafana dashboard (InfluxDB)
+Dockerfile        build on lgirardi/lg-go, run on lgirardi/lg-base (distroless)
+```
+
 ### Build and run
 
 ```
-docker build -t nstats .
-docker run --rm --cap-drop ALL --cap-add NET_RAW --net container:<target> -e IFACE=eth0 nstats   # prints points
+go test ./...
+docker buildx build --platform linux/amd64,linux/arm64 -t lgirardi/nstats:1.0 --push .
+docker run --rm --cap-drop ALL --cap-add NET_RAW --net container:<target> -e IFACE=eth0 lgirardi/nstats:1.0   # no INFLUX: prints points
 ```
 
 ### Kubernetes sidecar
+
+Running on izanagi as the `nstats` container of `pytbak-stable` (Helm release `pytbak`, values `sidecar.*`):
 
 ```yaml
       - name: nstats
         image: lgirardi/nstats:1.0
         env:
         - {name: IFACE,  value: eth0}
-        - {name: INFLUX, value: "vmsingle-vm-victoria-metrics-k8s-stack.monitoring.svc:8428"}
-        - {name: IDB,    value: nstats}
+        - {name: INFLUX, value: "192.168.1.28:8086"}   # InfluxDB 1.x
+        - {name: IDB,    value: test}
+        # - {name: K8S_RESOLVE, value: "true"}          # needs RBAC, see below
         securityContext:
           runAsUser: 0
           readOnlyRootFilesystem: true
           allowPrivilegeEscalation: false
           capabilities: {drop: [ALL], add: [NET_RAW]}
         resources:
-          requests: {cpu: 10m, memory: 32Mi}
-          limits: {memory: 64Mi}
+          requests: {cpu: 10m, memory: 48Mi}
+          limits: {cpu: 100m, memory: 96Mi}
 ```
 
 The sidecar shares the pod network namespace, so it sees the traffic of every container in the pod.
 It runs as root with only `CAP_NET_RAW` (raw sockets); the filesystem is read-only.
-With `K8S_RESOLVE=true` the pod ServiceAccount needs list on pods, services and nodes (also visible to the app container).
+With `K8S_RESOLVE=true` the pod ServiceAccount needs `get`/`list` on pods, services and nodes (visible to the app container too).
+To write to VictoriaMetrics instead, use `INFLUX=vmsingle-vm-victoria-metrics-k8s-stack.monitoring.svc:8428`.
 
 ### Dashboard
 
 [`dashboards/izanagi-nstats.json`](dashboards/izanagi-nstats.json): Grafana dashboard (uid `izanagi-nstats`) on InfluxDB/InfluxQL, measurement `nstat`.
 Datasource chosen with the `DS` variable (InfluxDB, default uid `Pta2iiyMz`). Variables: pod (`hosts`) and peer (`receiver`);
-panels: average tx/rx, tx and rx per peer (stacked, sum over the selected pods), volume per peer
+panels: average tx/rx, last sample (freshness), tx and rx per peer (stacked, sum over the selected pods), volume per peer
 (estimate: rate x 60 s / 8, assumes the default `INTERVAL=60s`). Import it from Grafana, Dashboards > New > Import.
+The reference copy lives in `infrastructure-settings/monitoring/dashboards/`.
 
-### Example PromQL (Grafana on VictoriaMetrics)
+Example InfluxQL:
+
+```
+SELECT mean("sendRate") FROM "nstat" WHERE $timeFilter GROUP BY time($__interval), "receiver"
+```
+
+If the data is sent to VictoriaMetrics instead:
 
 ```
 topk(10, avg_over_time(nstat_sendRate{hosts=~"$pod"}[5m]))
