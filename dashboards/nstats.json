@@ -1,0 +1,423 @@
+{
+  "uid": "nstats",
+  "title": "nstats - pod network peers",
+  "tags": [
+    "nstats",
+    "network",
+    "k8s"
+  ],
+  "description": "Per-peer network rate of a pod, collected by the nstats sidecar (measurement nstat). Peer names: DNS answers seen on the wire, Kubernetes names, TLS SNI, reverse DNS.",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "templating": {
+    "list": [
+      {
+        "name": "host",
+        "label": "Pod",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "Pta2iiyMz"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "query": "SHOW TAG VALUES FROM \"nstat\" WITH KEY = \"hosts\" WHERE $timeFilter",
+        "definition": "SHOW TAG VALUES FROM \"nstat\" WITH KEY = \"hosts\" WHERE $timeFilter"
+      },
+      {
+        "name": "receiver",
+        "label": "Peer",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "Pta2iiyMz"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "query": "SHOW TAG VALUES FROM \"nstat\" WITH KEY = \"receiver\" WHERE $timeFilter",
+        "definition": "SHOW TAG VALUES FROM \"nstat\" WITH KEY = \"receiver\" WHERE $timeFilter"
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Avg outgoing (tx)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "Pta2iiyMz"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "Pta2iiyMz"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"m\") FROM (SELECT mean(\"sendRate\") AS m FROM \"nstat\" WHERE $timeFilter AND \"hosts\" =~ /^$host$/ AND \"receiver\" =~ /^$receiver$/ GROUP BY \"hosts\", \"receiver\")",
+          "alias": "",
+          "policy": "default"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Avg incoming (rx)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "Pta2iiyMz"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "Pta2iiyMz"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"m\") FROM (SELECT mean(\"receiveRate\") AS m FROM \"nstat\" WHERE $timeFilter AND \"hosts\" =~ /^$host$/ AND \"receiver\" =~ /^$receiver$/ GROUP BY \"hosts\", \"receiver\")",
+          "alias": "",
+          "policy": "default"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Outgoing (tx) per peer",
+      "description": "Pod to peer, bits/s, stacked. Sum over the selected pods.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "Pta2iiyMz"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "Pta2iiyMz"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"m\") FROM (SELECT mean(\"sendRate\") AS m FROM \"nstat\" WHERE $timeFilter AND \"hosts\" =~ /^$host$/ AND \"receiver\" =~ /^$receiver$/ GROUP BY time($__interval), \"hosts\", \"receiver\") GROUP BY time($__interval), \"receiver\" fill(null)",
+          "alias": "$tag_receiver",
+          "policy": "default"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 20,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Incoming (rx) per peer",
+      "description": "Peer to pod, bits/s, stacked. Sum over the selected pods.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "Pta2iiyMz"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "Pta2iiyMz"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"m\") FROM (SELECT mean(\"receiveRate\") AS m FROM \"nstat\" WHERE $timeFilter AND \"hosts\" =~ /^$host$/ AND \"receiver\" =~ /^$receiver$/ GROUP BY time($__interval), \"hosts\", \"receiver\") GROUP BY time($__interval), \"receiver\" fill(null)",
+          "alias": "$tag_receiver",
+          "policy": "default"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 20,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Volume per peer (selected range)",
+      "description": "Estimated bytes = sum of rates x 60 s / 8 (one sample per minute, the default INTERVAL of nstats).",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "Pta2iiyMz"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "Pta2iiyMz"
+          },
+          "rawQuery": true,
+          "resultFormat": "table",
+          "query": "SELECT sum(\"sendRate\")/8*60 AS \"tx\" FROM \"nstat\" WHERE $timeFilter AND \"hosts\" =~ /^$host$/ AND \"receiver\" =~ /^$receiver$/ GROUP BY \"receiver\"",
+          "alias": "",
+          "policy": "default"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "Pta2iiyMz"
+          },
+          "rawQuery": true,
+          "resultFormat": "table",
+          "query": "SELECT sum(\"receiveRate\")/8*60 AS \"rx\" FROM \"nstat\" WHERE $timeFilter AND \"hosts\" =~ /^$host$/ AND \"receiver\" =~ /^$receiver$/ GROUP BY \"receiver\"",
+          "alias": "",
+          "policy": "default"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "receiver",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true
+            },
+            "renameByName": {
+              "receiver": "Peer",
+              "tx": "Sent",
+              "rx": "Received"
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "Sent",
+              "operator": "+",
+              "right": "Received"
+            },
+            "alias": "Total",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Total",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

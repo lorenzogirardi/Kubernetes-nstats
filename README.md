@@ -53,208 +53,90 @@ Well even if we are in 2021 i'm habit to use **iftop** to understand the usage ,
 
 <br/><br/>
 <br/><br/>
-## Implementation
-<br/><br/>
-My colleagues has done an amazing work with a GO container able to have this kind of observability.  
-I tried to imagine a prototype with a win-win solution and i started evaluation this interesting [project](https://github.com/scottmsilver/iftop-telegraf-influx),  
-where most the work as already done with the following steps:  
-- Create an iftop static dump  
-- Filter the results in a matrix  
-- Build an influxdb layout to POST directly to the database  
+## Implementation (v2, Go)
 
-
-so ... let's share some evidence 
-
-Kubernetes-nstats  
-|-- Dockerfile  
-|-- README.md  
-|-- cron.sh  
-|-- crontab  
-|-- format.py  
-`-- parse.awk  
-
-### Dockerfile
+The iftop + awk + python + cron + curl pipeline is replaced by one static Go binary (`nstats`):
+no shell, no cron, no package manager, so it runs on the distroless `lgirardi/lg-base` image
+(built with `lgirardi/lg-go`).
 
 ```
-FROM debian:stretch-slim
-MAINTAINER lgirardi <l@k8s.it>
-
-RUN apt-get -y update && apt-get -yq install \
-	iftop \
-	python3 \
-	cron \
-	curl
-
-
-RUN touch /var/log/cron.log
-RUN mkdir /code
-WORKDIR /code
-ADD . /code/
-RUN chmod +x /code/cron.sh
-COPY crontab /etc/crontab
-RUN crontab /etc/crontab
-CMD env > /code/env.sh ; cron -f
-```  
-
-CRON ?!?!?! ... yes it's a prototype and for this scope k8s cronjob are not effective. 
-The most interesting part is  ```env > /code/env.sh``` that is used to create an environment file based on the docker environment variables.
-
-
-
-### Code
-
-cron.sh
-```
-#!/bin/bash
-/usr/sbin/iftop -nNb -i $(grep IFACE /code/env.sh |cut -d= -f2) -s 10 -o 10s -t -L 100 2>/dev/null |/usr/bin/awk -f /code/parse.awk |/usr/bin/python3 /code/format.py |/usr/bin/curl -i -XPOST 'http://'"$(grep INFLUX /code/env.sh |cut -d= -f2)"'/write?db='"$(grep IDB /code/env.sh |cut -d= -f2)"'' --data-binary @-
+AF_PACKET (eth0) -> decode IPv4/IPv6 -> bytes per remote IP  (sender = this pod)
+                 \-> sniff DNS answers + TLS SNI -> IP -> name cache
+every INTERVAL: resolve names -> merge by name -> top N (+ "other") -> POST line protocol
 ```
 
-parse.awk  
-```
-#!/bin/awk -f
-BEGIN {
-	numlist = 0
-	nblines = 15
-}
-{
-	if ( numlist == 1 && $1 == "--------------------------------------------------------------------------------------------" ) {
-		exit
-	}
+### Name resolution (first hit wins)
 
-	if ( numlist == 0 && $1 == "--------------------------------------------------------------------------------------------" ) {
-		numlist = 1
-		next
-	}
+1. **DNS answers seen on the wire**: the exact FQDN the application asked for (works for CDN/cloud IPs where PTR is useless). TTL floor 5 min.
+2. **Kubernetes** (`K8S_RESOLVE=true`): pod IP -> `pod.ns`, ClusterIP -> `svc.ns.svc`, node IP -> `node.<name>`.
+3. **TLS SNI** of outgoing ClientHello.
+4. **Reverse DNS**, 800 ms timeout, cached (1 h hit, 10 min miss), `RDNS=false` to disable.
+5. The IP.
 
-	if ( numlist == 1 ) {
-		if ( $0 ~ "=>" && nblines > 0 ) {
-			SENDER = $2
-			STX = pfFormat($5)
-			getline
-			RECEIVER = $1
-			RTX = pfFormat($4)
-			printf "%s,%s,%s,%s\n", SENDER, RECEIVER, RTX, STX
-			nblines--
-			if ( nblines < 1 ) {
-				exit
-			}
-		}
-		next
-	}
-}
-END {
-}
+### Output
 
-function pfFormat(str) {
- 	sub("b","",str)
-	return str
-}
-```
-format.py  
-```
-#!/usr/local/bin/python3
-
-import csv
-import socket
-import sys
-import re
-
-def getHostName(ipAddress):
-	hostName = ipAddress
-
-	try:
-		hostName = socket.gethostbyaddr(ipAddress.strip())[0]
-	except socket.herror:
-		pass
-
-	return hostName
-
-def prefixToMultiplier(prefix):
-	multiplier = {
-		'K': 1000,
-		'M': 1000000,
-    'G': 1000000000
-	}
-
-	return multiplier.get(prefix, 1)
-
-
-def expandBitRate(bitRate):
-	groups = re.match(r"(\d+\.?\d*)(?:(K|M|G)?)", bitRate).groups()
-	multiplier = 1.0
-	if len(groups) > 1:
-		multiplier = prefixToMultiplier(groups[1])
-
-	value = float(groups[0])
-	return value * multiplier
-
-host = socket.gethostname()
-
-with sys.stdin as csvfile:
-	csvReader = csv.reader(csvfile)
-	for row in csvReader:
-		(senderIp, receiverIp, receiveRate, sendRate) = (row[0], row[1], expandBitRate(row[2]), expandBitRate(row[3]))
-		sender = getHostName(senderIp)
-		receiver = getHostName(receiverIp)
-		print("nstat,hosts=" + host +",sender=" + sender + ",receiver=" + receiver + " sendRate=" + str(sendRate) + ",receiveRate=" + str(receiveRate))
-```
-
-crontab
-```
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-* * * * *  sh -x /code/cron.sh >> /var/log/cron.log 2>&1
-#
-```
-<br/><br/>
-So that this stuff is doing ?
-
-```/usr/sbin/iftop -nNb -i $(grep IFACE /code/env.sh |cut -d= -f2) -s 10 -o 10s -t -L 100 2>/dev/null``` on this part is defined a 10 second of dump sorted on the last 10second column.  
-
-![iftop_dump](https://res.cloudinary.com/ethzero/image/upload/c_scale,w_640/v1613987791/misc/iftop_dump.png)  
-
-at this point the awk parsing ```| /usr/bin/awk -f /code/parse.awk```  
-![iftop_awk](https://res.cloudinary.com/ethzero/image/upload/c_scale,w_640/v1613987791/misc/iftop_awk.png)  
-
-the format part done by python script ```| /usr/bin/python3 /code/format.py```  
-![iftop_format](https://res.cloudinary.com/ethzero/image/upload/c_scale,w_640/v1613987791/misc/iftop_format.png)  
-
-and finally we ship the metrics to influxdb with ```| /usr/bin/curl -i -XPOST 'http://$IP/write?db=$DB' --data-binary @-  ```
-
-
-
-<br/><br/>
-<br/><br/>
-## Results 
-
-You can build an run locally
-```docker build -t nstats .```  
-```docker run -d -e IFACE=eth0 -e INFLUX=192.168.1.28:8086 -e IDB=test nstats``` 
-
-or add into kubernetes in an existing pod   
-it is quite simple and doesn't need any refactoring  
+InfluxDB line protocol on `POST /write?db=$IDB`, accepted by InfluxDB and by VictoriaMetrics (`vmsingle`):
 
 ```
-      containers:
-      - image: lgirardi/py-test-backend
-        imagePullPolicy: Always
-        name: pytbak
-    etc etc etc ....
-      - env:
-        - name: IFACE
-          value: eth0
-        - name: INFLUX
-          value: 192.168.1.28:8086
-        - name: IDB
-          value: test
-        image: lgirardi/nstats
-        imagePullPolicy: Always
-        name: nstats
+nstat,hosts=<pod>,sender=<pod>,receiver=<fqdn> sendRate=<bps>,receiveRate=<bps> <ns>
 ```
-<br/><br/>
-What you should have on your grafana reflect the network usages  
 
-![iftop_grafana](https://res.cloudinary.com/ethzero/image/upload/c_scale,w_1024/v1614013715/misc/iftop_grafana.png)
+On VictoriaMetrics this becomes `nstat_sendRate` and `nstat_receiveRate` with labels `hosts`, `sender`, `receiver`, `db`.
+Tag values are escaped. Peers with the same name are merged; only the top `TOP` are kept, the rest goes to `receiver="other"`.
+If `INFLUX` is empty the points are printed on stdout (dry run).
 
+### Configuration
 
-<br/><br/>
+| Env | Default | |
+|-----|---------|---|
+| `IFACE` | `eth0` | interface to capture (must be Ethernet-like, e.g. a veth) |
+| `INFLUX` | empty | `host:port` or full URL; empty = stdout |
+| `IDB` | empty | `db` query parameter |
+| `INTERVAL` | `60s` | flush period (min 5s) |
+| `TOP` | `15` | peers kept per flush |
+| `K8S_RESOLVE` | `false` | needs RBAC `get/list` on pods, services, nodes |
+| `RDNS` | `true` | PTR fallback |
+
+### Build and run
+
+```
+docker build -t nstats .
+docker run --rm --cap-drop ALL --cap-add NET_RAW --net container:<target> -e IFACE=eth0 nstats   # prints points
+```
+
+### Kubernetes sidecar
+
+```yaml
+      - name: nstats
+        image: lgirardi/nstats:1.0
+        env:
+        - {name: IFACE,  value: eth0}
+        - {name: INFLUX, value: "vmsingle-vm-victoria-metrics-k8s-stack.monitoring.svc:8428"}
+        - {name: IDB,    value: nstats}
+        securityContext:
+          runAsUser: 0
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL], add: [NET_RAW]}
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 64Mi}
+```
+
+The sidecar shares the pod network namespace, so it sees the traffic of every container in the pod.
+It runs as root with only `CAP_NET_RAW` (raw sockets); the filesystem is read-only.
+With `K8S_RESOLVE=true` the pod ServiceAccount needs list on pods, services and nodes (also visible to the app container).
+
+### Dashboard
+
+[`dashboards/nstats.json`](dashboards/nstats.json): Grafana dashboard (uid `nstats`) on InfluxDB/InfluxQL, measurement `nstat`.
+Datasource uid `Pta2iiyMz` (change it in the JSON if yours differs). Variables: pod (`hosts`) and peer (`receiver`);
+panels: average tx/rx, tx and rx per peer (stacked, sum over the selected pods), volume per peer
+(estimate: rate x 60 s / 8, assumes the default `INTERVAL=60s`). Import it from Grafana, Dashboards > New > Import.
+
+### Example PromQL (Grafana on VictoriaMetrics)
+
+```
+topk(10, avg_over_time(nstat_sendRate{hosts=~"$pod"}[5m]))
+sum by (receiver) (nstat_receiveRate{hosts=~"$pod"})
+```
